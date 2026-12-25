@@ -23,6 +23,10 @@ _emptyPositions = _emptyPositions select {
 
 	(isNull _occupyingUnit || {!alive _occupyingUnit}) &&
 	{
+		!(toLower _role in ["gunner", "commander", "turret"])
+		|| {!(_vehicle lockedTurret _turretPath)}
+	} &&
+	{
 		({
 			_x params ["_refUnit", "_refRole", "_refSeatIndex"];
 

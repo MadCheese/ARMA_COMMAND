@@ -1,4 +1,5 @@
 A3C_PREP(addEventhandlerTurnout);
+A3C_PREP(applyConvoyRoadFollowing);
 
 A3C_PREP(cleanupTurnOutVehicles);
 

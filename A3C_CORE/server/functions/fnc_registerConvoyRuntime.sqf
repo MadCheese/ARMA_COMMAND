@@ -208,6 +208,8 @@ private _createVehicleState = {
 		["movementSuppressed", false],
 		["movementSuppressedDriver", objNull],
 		["driverMissingSince", -1],
+		["roadFollowingApplied", false],
+		["roadFollowingLocality", -1],
 
 		["retired", false]
 	]

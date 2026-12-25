@@ -212,7 +212,11 @@ private _currentButtonImageIdc = 10101;
 		private _seatAvailable =
 			(isNull _occupyingUnit || {!alive _occupyingUnit})
 			&& {isNull _engineAssignedUnit || {!alive _engineAssignedUnit}}
-			&& {!_seatReserved};
+			&& {!_seatReserved}
+			&& {
+				!(_role in ["gunner", "commander", "turret"])
+				|| {!(_vehicle lockedTurret _turretPath)}
+			};
 
 		if (_seatAvailable) then {
 			private _unit = _suitableUnits deleteAt 0;

@@ -1556,13 +1556,18 @@ isNil {
 					};
 					call _stopRotation;
 					if (call _mayEngage) then {
+						
 						[_operator,_vehicle,_aim,_session,_turret] call _aimTarget;
 						isNil {
 							if (call _mayEngage) then {
 								_vehicle selectWeaponTurret [_weapon,_turret,_muzzle,_mode];
 							};
 						};
-						private _settleUntil = time + 0.5;
+
+						// Allow the gunner time to acquire the target and settle the weapon.
+						// Missiles require longer acquisition than the cannon.
+						private _settleDuration = if (_method == "MISSILE") then {1.5} else {1.0};
+						private _settleUntil = time + _settleDuration;
 						waitUntil {sleep 0.05; !(call _mayEngage) || {time >= _settleUntil};};
 
 						// Confirmed flights reserve only their own targets; no global flight-completion wait.

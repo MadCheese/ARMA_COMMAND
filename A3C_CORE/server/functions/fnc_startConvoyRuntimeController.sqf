@@ -8,7 +8,8 @@
  * A3C_USE_RUNTIME_CONVOY_CONTROL is true on the server it also applies
  * the evaluated speed limits, hard anti-overtake holds and convoy UI
  * statuses. When the flag is false it remains a shadow evaluator and
- * leaves vehicle control to the legacy convoy workers.
+ * leaves speed control to the legacy convoy workers. Vehicle-level road
+ * following is owned here in both modes, independently of speed control.
  *
  * Returns the existing or newly created controller handle.
  */
@@ -68,8 +69,44 @@ private _controllerHandle = [
 	private _knownGroups = [];
 	private _controlledVehicles = [];
 	private _suppressedDrivers = [];
+	private _roadFollowingStates = [];
 	private _followerSpeedControlEngageGap = 40;
 	private _followerSpeedControlReleaseGap = 50;
+
+	private _setRoadFollowing = {
+		params ["_vehicleState", "_enabled"];
+
+		// Keep ownership checks, dispatch and bookkeeping atomic in this
+		// scheduled controller, including when another runtime takes over.
+		isNil {
+			private _vehicle = _vehicleState getOrDefault ["vehicle", objNull];
+			private _applied = _vehicleState getOrDefault ["roadFollowingApplied", false];
+			private _owner = _vehicle getVariable ["A3C_Convoy_RoadFollowingOwner", ""];
+			private _locality = owner _vehicle;
+			private _issueCommand = false;
+
+			if (_enabled) then {
+				_issueCommand = !_applied
+					|| {_owner != _runtimeID}
+					|| {_locality != (_vehicleState getOrDefault ["roadFollowingLocality", -1])};
+			} else {
+				// An old runtime must never release a newer runtime's ownership.
+				_issueCommand = _applied && {_owner == _runtimeID};
+			};
+
+			if (_issueCommand && {!isNull _vehicle}) then {
+				private _previous = _vehicle getVariable ["A3C_Convoy_RoadFollowingCommand", [0, false]];
+				private _revision = (_previous select 0) + 1;
+				_vehicle setVariable ["A3C_Convoy_RoadFollowingOwner", if (_enabled) then {_runtimeID} else {""}];
+				_vehicle setVariable ["A3C_Convoy_RoadFollowingCommand", [_revision, _enabled], true];
+				[_vehicle, _revision, _enabled] call A3C_server_fnc_applyConvoyRoadFollowing;
+			};
+
+			// Clear only after dispatch (deleted objects need no engine command).
+			_vehicleState set ["roadFollowingApplied", _enabled && {!isNull _vehicle}];
+			_vehicleState set ["roadFollowingLocality", if (_enabled) then {_locality} else {-1}];
+		};
+	};
 
 	private _setVehicleLimit = {
 		params [
@@ -376,6 +413,39 @@ private _controllerHandle = [
 				"vehicleStates",
 				[]
 			];
+
+		{
+			_roadFollowingStates pushBackUnique _x;
+		} forEach _vehicleStates;
+
+		/*
+		 * Per-vehicle participation, not worker lifetime or speed-controller
+		 * mode, owns road forcing. Missing registration releases immediately
+		 * on this tick, while the runtime retains its ten-second grace period.
+		 * Keep removed entries so cleanup uses their original vehicle refs.
+		 */
+		isNil {
+			// Do not yield between checking registration and taking ownership.
+			{
+				private _vehicleState = _x;
+				private _vehicle = _vehicleState getOrDefault ["vehicle", objNull];
+				private _group = _vehicleState getOrDefault ["group", grpNull];
+				private _driver = driver _vehicle;
+				private _participating =
+					_vehicleState in _vehicleStates
+					&& {!(_vehicleState getOrDefault ["retired", false])}
+					&& {!isNull _vehicle && {alive _vehicle}}
+					&& {_vehicle isKindOf "LandVehicle"}
+					&& {!isNull _group && {_group in _runtimeGroups}}
+					&& {(_group getVariable ["A3C_Convoy_RuntimeID", ""]) == _runtimeID}
+					&& {(missionNamespace getVariable ["A3C_GROUP_CONVOYS", []]) findIf {_group in _x} >= 0}
+					&& {currentWaypoint _group < count waypoints _group}
+					&& {!isNull _driver && {alive _driver} && {!isPlayer _driver}}
+					&& {group _driver == _group};
+
+				[_vehicleState, _participating] call _setRoadFollowing;
+			} forEach _roadFollowingStates;
+		};
 
 		private _vehicleCount =
 			count _vehicleStates;
@@ -1489,6 +1559,7 @@ private _controllerHandle = [
 
 		{
 			[_x] call _releaseVehicleState;
+			_roadFollowingStates pushBackUnique _x;
 		} forEach _vehicleStates;
 
 		private _runtimeGroups =
@@ -1499,6 +1570,13 @@ private _controllerHandle = [
 
 		_knownGroups = +_runtimeGroups;
 	};
+
+	// Also runs in SHADOW mode and when the runtime map was removed before
+	// a handled exit. These states retain the original vehicles and drivers
+	// are deliberately not consulted for release.
+	{
+		[_x, false] call _setRoadFollowing;
+	} forEach _roadFollowingStates;
 
 	{
 		if (!isNull _x) then {

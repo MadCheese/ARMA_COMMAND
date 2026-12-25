@@ -104,7 +104,8 @@ private _detectionRejected = [];
 // Live threat readiness. Cached weapon/mag config; stock, crew and range are live.
 private _threat = {
     params ["_target", "_distance", "_isMan", "_isAir"];
-    private _grade = 0;
+   private _grade = 0;
+    private _readyAA = false;
     private _notes = [];
     private _stock = if (_isMan) then {magazinesAmmoFull _target} else {magazinesAllTurrets [_target, true]};
     private _stations = if (_isMan) then {[[]]} else {[[-1]]};
@@ -180,8 +181,18 @@ private _threat = {
                                     && {_distance >= (_info get "minRange")};
                                 // Infantry can be holding a rifle while carrying a live
                                 // AA launcher. canFire then tests the wrong current weapon.
-                                private _ready = alive _target && {_operatorReady} && {_canFire} && {_inRange}
+                                private _ready = alive _target 
+                                    && {_operatorReady} 
+                                    && {_canFire} 
+                                    && {_inRange}
                                     && {!_isAir || {canMove _target}};
+
+                                // Record positively classified AA capability that is operational
+                                // against this helicopter, independent of its threat-ranking grade.
+                                if (_ready) then {
+                                    _readyAA = true;
+                                };
+
                                 // Only dedicated AA (or the armed-aircraft override)
                                 // establishes immediate priority; secondary cannons stay Tier 2.
                                 private _liveGrade = if (_aa == 1 && {_ready}) then {1} else {2};
@@ -200,7 +211,7 @@ private _threat = {
         } forEach _weapons;
     } forEach _stations;
     if (_notes isEqualTo []) then {_notes pushBack "No compatible live AA rounds / qualified AA system.";};
-    [_grade, _notes]
+    [_grade, _notes, _readyAA]
 };
 
 {
@@ -225,29 +236,63 @@ private _threat = {
         // armament or speed changes threat readiness, not target validity.
         if (!_valid) then {_reason = "Vehicle failed alive/hostility/live-crew/LOS checks.";};
     };
+    
+    private _assessment = [_target, _distance, _isMan, _isAir] call _threat;
+    _assessment params ["_aa", "_evidence", "_readyAA"];
+
+    // Static weapons may receive missiles only when their actual
+    // armament is positively classified as operational AA.
+    // Other static weapons remain eligible for the existing gun fallback.
+    private _staticMissileRestricted =
+        (_target isKindOf "StaticWeapon") && {!_readyAA};
+
     private _missileHeld = _target in _missileUnavailable;
     private _groundNeutralized = false;
+
     if (!_isMan && {!_isAir} && {!(_target isKindOf "StaticWeapon")}
         && {!canMove _target} && {!canFire _target}) then {
-        // Positive mounted damaging-ammunition evidence avoids treating an unarmed/modded vehicle's canFire=false as gun failure.
+        // Positive mounted damaging-ammunition evidence avoids treating an
+        // unarmed/modded vehicle's canFire=false as gun failure.
         _groundNeutralized = (magazinesAllTurrets [_target, true]) findIf {
-            private _ammoCfg = configFile >> "CfgAmmo" >> getText (configFile >> "CfgMagazines" >> (_x select 0) >> "ammo");
+            private _ammoCfg = configFile >> "CfgAmmo" >>
+                getText (configFile >> "CfgMagazines" >> (_x select 0) >> "ammo");
             getNumber (_ammoCfg >> "hit") > 0
-                || {getNumber (_ammoCfg >> "indirectHit") > 0 && {getNumber (_ammoCfg >> "indirectHitRange") > 0}}
+                || {getNumber (_ammoCfg >> "indirectHit") > 0
+                    && {getNumber (_ammoCfg >> "indirectHitRange") > 0}}
         } >= 0;
     };
-    private _missileReason = if (_missileHeld) then {"Missile target reserved: launch/flight or damage assessment outstanding."} else {
-        if (_groundNeutralized) then {"Armed ground target can neither move nor fire."} else {""}
+
+    private _missileReason = if (_missileHeld) then {
+        "Missile target reserved: launch/flight or damage assessment outstanding."
+    } else {
+        if (_groundNeutralized) then {
+            "Armed ground target can neither move nor fire."
+        } else {
+            if (_staticMissileRestricted) then {
+                "Static weapon has no ready classified AA capability; guns only."
+            } else {
+                ""
+            }
+        }
     };
+
     private _method = "";
     private _option = [];
+
     if (_valid && {_isMan}) then {
         private _index = _guns findIf {
-            _distance <= (_x select 3) && {_distance >= ((_x select 4) select 7)}
+            _distance <= (_x select 3)
+                && {_distance >= ((_x select 4) select 7)}
         };
-        if (_index >= 0) then {_method = "GUN"; _option = _guns select _index;};
-        if (_method == "") then {_reason = "No usable classified primary-gunner gun in range.";};
+        if (_index >= 0) then {
+            _method = "GUN";
+            _option = _guns select _index;
+        };
+        if (_method == "") then {
+            _reason = "No usable classified primary-gunner gun in range.";
+        };
     };
+
     if (_valid && {!_isMan}) then {
         private _type = switch (true) do {
             case (_isAir): {"AIR"};
@@ -255,33 +300,55 @@ private _threat = {
             case (_target isKindOf "Ship"): {"SHIP"};
             default {"CAR"};
         };
+
         private _index = _missiles findIf {
-            !_missileHeld && {!_groundNeutralized} && {_type in (_x select 1)} && {(_x select 2) > 0}
-                && {_distance <= (_x select 3)} && {_distance >= (_x select 4)}
+            !_staticMissileRestricted
+                && {!_missileHeld}
+                && {!_groundNeutralized}
+                && {_type in (_x select 1)}
+                && {(_x select 2) > 0}
+                && {_distance <= (_x select 3)}
+                && {_distance >= (_x select 4)}
         };
-        if (_index >= 0) then {_method = "MISSILE"; _option = _missiles select _index;};
+
+        if (_index >= 0) then {
+            _method = "MISSILE";
+            _option = _missiles select _index;
+        };
+
         if (_method == "" && {!_isAir}) then {
             _index = _guns findIf {
-                _distance <= (_x select 3) && {_distance >= ((_x select 4) select 7)}
+                _distance <= (_x select 3)
+                    && {_distance >= ((_x select 4) select 7)}
             };
-            if (_index >= 0) then {_method = "GUN"; _option = _guns select _index;};
+            if (_index >= 0) then {
+                _method = "GUN";
+                _option = _guns select _index;
+            };
         };
+
         if (_method == "") then {
-            _reason = if (_missileReason != "") then {_missileReason} else {
-                if (_isAir) then {"No executable compatible AA missile in range."}
-                    else {"No executable ground missile or classified primary-gunner gun in range."}
+            _reason = if (_missileReason != "") then {
+                _missileReason
+            } else {
+                if (_isAir) then {
+                    "No executable compatible AA missile in range."
+                } else {
+                    "No executable ground missile or classified primary-gunner gun in range."
+                }
             };
         };
     };
+
     // Detection is unchanged; only AIR missile eligibility requires mobility.
     private _airCanMove = !_isAir || {canMove _target};
     private _airDisabled = _isAir && {_method == "MISSILE"} && {!_airCanMove};
+
     if (_airDisabled) then {
         _valid = false;
         _reason = "Aircraft operationally disabled (canMove=false); AA missile engagement rejected.";
     };
-    private _assessment = [_target, _distance, _isMan, _isAir] call _threat;
-    _assessment params ["_aa", "_evidence"];
+
     // Attack orders are evidence only for candidates returned by nearEntities.
     private _actors = if (_isMan) then {[_target]} else {[_target] + (crew _target select {alive _x})};
     private _attacking = _actors findIf {
@@ -317,7 +384,10 @@ private _threat = {
         ["target", _target], ["type", typeOf _target], ["distance", _distance],
         ["acquisition", _detection],
         ["temporarilyExcluded", _temporarilyExcluded], ["rejectedUntil", _rejection select 1], ["rejectionCause", _rejection select 2],
-        ["missileWithheld", _missileHeld || {_groundNeutralized}], ["missileReason", _missileReason],
+        ["missileWithheld", _missileHeld || {_groundNeutralized} || {_staticMissileRestricted}],
+        ["staticMissileRestricted", _staticMissileRestricted],
+        ["readyAA", _readyAA],
+        ["missileReason", _missileReason],
         ["threat", _label], ["evidence", _evidence], ["tier", _tier],
         ["sector", _sector], ["angle", _angle], ["method", _method], ["option", _option],
         ["eligible", _eligible], ["reason", _reason]
