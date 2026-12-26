@@ -16,8 +16,17 @@ private _successfulBoardGroups = [];
 	private _boardGroup = _x;
 	private _boardGroupLeader = leader _boardGroup;
 
-	private _assignedVehicleCrew = _selectedVehicle getVariable ["A3C_AssignedVehicleCrew", []];
 	private _boardUnits = (units _boardGroup) select {isNull objectParent _x};
+
+	if (_boardUnits findIf {
+		(_x getVariable ["A3C_boardingRequestId", -1]) >= 0
+	} != -1) then {
+		systemChat format [
+			"A3C: %1 has an active Squad boarding request",
+			groupID _boardGroup
+		];
+		continue;
+	};
 
 	private _emptyPositions = [_selectedVehicle] call A3C_ai_highCommand_fnc_getFullCrew;
 
@@ -70,31 +79,84 @@ private _successfulBoardGroups = [];
 				};
 			};
 
+			private _reservation = [];
+
+			isNil {
+				private _reservationId = (
+					missionNamespace getVariable ["A3C_HC_BOARDING_RESERVATION_ID", 0]
+				) + 1;
+
+				missionNamespace setVariable [
+					"A3C_HC_BOARDING_RESERVATION_ID",
+					_reservationId
+				];
+
+				_reservation = [
+					_unit,
+					_role,
+					_seatValue,
+					[clientOwner, _reservationId]
+				];
+
+				private _assignedVehicleCrew = _selectedVehicle getVariable [
+					"A3C_AssignedVehicleCrew",
+					[]
+				];
+
+				_assignedVehicleCrew = _assignedVehicleCrew select {
+					(_x select 0) != _unit
+				};
+
+				_assignedVehicleCrew pushBack _reservation;
+
+				_selectedVehicle setVariable [
+					"A3C_AssignedVehicleCrew",
+					_assignedVehicleCrew,
+					true
+				];
+			};
+
 			[_unit, _commandParams] remoteExec [_command, _unit];
 
-			_assignedVehicleCrew pushBack [_unit, _role, _seatValue];
-
-			[_unit, _selectedVehicle] spawn {
-				params ["_unit", "_selectedVehicle"];
+			[_unit, _selectedVehicle, _reservation] spawn {
+				params ["_unit", "_selectedVehicle", "_reservation"];
 
 				while {alive _unit} do {
+					private _assignedVehicleCrew = _selectedVehicle getVariable [
+						"A3C_AssignedVehicleCrew",
+						[]
+					];
+
+					if !(_reservation in _assignedVehicleCrew) exitWith {};
 					if (assignedVehicle _unit != _selectedVehicle || {_unit in _selectedVehicle}) exitWith {};
 					sleep 1;
 				};
 
-				private _assignedVehicleCrew = _selectedVehicle getVariable ["A3C_AssignedVehicleCrew", []];
+				if (isNull _selectedVehicle) exitWith {};
 
-				{
-					if (_x select 0 == _unit) exitWith {
-						_assignedVehicleCrew deleteAt _forEachIndex;
+				isNil {
+					private _assignedVehicleCrew = _selectedVehicle getVariable [
+						"A3C_AssignedVehicleCrew",
+						[]
+					];
+
+					private _reservationIndex = _assignedVehicleCrew findIf {
+						_x isEqualTo _reservation
 					};
-				} forEach _assignedVehicleCrew;
 
-				_selectedVehicle setVariable ["A3C_AssignedVehicleCrew", _assignedVehicleCrew, true];
+					if (_reservationIndex >= 0) then {
+						_assignedVehicleCrew deleteAt _reservationIndex;
+
+						_selectedVehicle setVariable [
+							"A3C_AssignedVehicleCrew",
+							_assignedVehicleCrew,
+							true
+						];
+					};
+				};
 			};
 		} forEach _boardUnits;
 
-		_selectedVehicle setVariable ["A3C_AssignedVehicleCrew", _assignedVehicleCrew, true];
 		_boardGroup setVariable ["A3C_AssignedGroupVehicle", _selectedVehicle, true];
 
 		[_boardUnits, true] remoteExec ["allowGetIn", _boardGroupLeader];
