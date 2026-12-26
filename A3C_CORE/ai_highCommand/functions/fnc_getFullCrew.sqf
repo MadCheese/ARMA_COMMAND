@@ -14,14 +14,20 @@ private _emptyPositions = (
 
 _emptyPositions = _emptyPositions select {
 	_x params ["_occupyingUnit", "_role", "_cargoIndex", "_turretPath"];
+	private _engineAssignedUnit = _x param [5, objNull];
 
-	private _seatIndexPath = if (toLower _role == "turret") then {
+	private _seatIndexPath = if (toLower _role in ["gunner", "commander", "turret"]) then {
 		_turretPath
 	} else {
 		_cargoIndex
 	};
 
 	(isNull _occupyingUnit || {!alive _occupyingUnit}) &&
+	{
+		isNull _engineAssignedUnit
+		|| {!alive _engineAssignedUnit}
+		|| {_engineAssignedUnit in _boardUnits}
+	} &&
 	{
 		!(toLower _role in ["gunner", "commander", "turret"])
 		|| {!(_vehicle lockedTurret _turretPath)}

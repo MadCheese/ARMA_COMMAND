@@ -34,7 +34,7 @@ private _successfulBoardGroups = [];
 			_seatData params ["_occupyingUnit", "_role", "_cargoIndex", "_turretPath"];
 
 			private _roleLower = toLower _role;
-			private _seatValue = if (_roleLower == "cargo") then {
+			private _seatValue = if (_roleLower in ["driver", "cargo"]) then {
 				_cargoIndex
 			} else {
 				_turretPath
