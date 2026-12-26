@@ -31,7 +31,7 @@ private _vehicleSeatData = [];
 private _fnc_roleIncluded = {
 	params [
 		"_testedRole",
-		"_isFFV"
+		"_testedTurretPath"
 	];
 
 	_boardingType == "all"
@@ -39,7 +39,15 @@ private _fnc_roleIncluded = {
 		_boardingType == "cargoFFV"
 		&& {
 			toLower _testedRole == "cargo"
-			|| {_isFFV}
+			|| {
+				toLower _testedRole == "turret"
+				&& {
+					getNumber (
+						([_vehicle, _testedTurretPath] call CBA_fnc_getTurret)
+						>> "showAsCargo"
+					) == 1
+				}
+			}
 		}
 	}
 };
@@ -76,7 +84,7 @@ if (_mouseButton == 1) exitWith {
 		private _turretPath = _roleData select 3;
 		private _isFFV = _roleData select 4;
 
-		if !([_role, _isFFV] call _fnc_roleIncluded) then {
+		if !([_role, _turretPath] call _fnc_roleIncluded) then {
 			_currentButtonImageIdc = _currentButtonImageIdc + 2;
 			continue;
 		};
@@ -184,7 +192,7 @@ private _currentButtonImageIdc = 10101;
 	private _roleEngine = _role;
 	_role = toLower _role;
 
-	private _roleIncluded = [_role, _isFFV] call _fnc_roleIncluded;
+	private _roleIncluded = [_role, _turretPath] call _fnc_roleIncluded;
 
 	if (_roleIncluded) then {
 		private _engineAssignedUnit = _x param [5, objNull];

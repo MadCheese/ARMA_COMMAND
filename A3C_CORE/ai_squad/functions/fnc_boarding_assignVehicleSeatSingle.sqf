@@ -166,6 +166,11 @@ if (_mouseButton == 1) exitWith {
 	};
 };
 
+if (
+	_role in ["gunner", "commander", "turret"]
+	&& {_vehicle lockedTurret _turretPath}
+) exitWith {};
+
 private _assignedVehicleCrew = _vehicle getVariable [
 	"A3C_AssignedVehicleCrew",
 	[]
