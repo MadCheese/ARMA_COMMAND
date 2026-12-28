@@ -20,7 +20,7 @@ if (
 };
 
 private _drivenVehicles = []; //#TODO - replace with defined groupVehicles fnc!
-private _operatedVehicles = [];
+private _operatedVehicles = [_group] call A3C_main_fnc_getGroupOperatedVehicles;
 
 {
 	private _unit = _x;
@@ -28,14 +28,6 @@ private _operatedVehicles = [];
 
 	if (!isNull _vehicle) then {
 		private _isDriver = _unit == driver _vehicle;
-
-		if (
-			_isDriver ||
-			{ _unit == gunner _vehicle } ||
-			{ _unit == commander _vehicle }
-		) then {
-			_operatedVehicles pushBackUnique _vehicle;
-		};
 
 		if (_isDriver) then {
 			_drivenVehicles pushBackUnique _vehicle;

@@ -3,28 +3,29 @@
 // Shared by player-squad and high-command boarding logic.
 params ["_unit", "_vehicle"];
 
-private _assignedRole = assignedVehicleRole _unit;
-
-if (_assignedRole isEqualTo []) exitWith {
+if (
+	isNull _unit
+	|| {isNull _vehicle}
+	|| {(objectParent _unit) != _vehicle}
+) exitWith {
 	false
 };
 
-switch (_assignedRole select 0) do {
-	case "cargo": {
-		true
-	};
+private _seats = fullCrew [_vehicle, "", false];
+private _seatIndex = _seats findIf {(_x select 0) isEqualTo _unit};
 
-	case "turret": {
-		private _turretPath = _assignedRole select 1;
+if (_seatIndex < 0) exitWith {false};
 
-		count (_vehicle weaponsTurret _turretPath) == 0
-		|| {
-			_unit call MCSS_fnc_isUnitCopilot
-			&& {_vehicle isKindOf "HELICOPTER"}
-		}
-	};
+private _classification = [
+	_vehicle,
+	_seats select _seatIndex
+] call A3C_main_fnc_classifyVehicleSeat;
 
-	default {
-		false
-	};
+_classification params ["_seatType", "_isCopilot"];
+
+_seatType in ["CARGO", "FFV"]
+|| {
+	_seatType == "OTHER_TURRET"
+	&& {_isCopilot}
+	&& {_vehicle isKindOf "Helicopter"}
 };

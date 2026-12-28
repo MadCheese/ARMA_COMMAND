@@ -7,6 +7,7 @@ A3C_PREP(buildRoadRoute);
 A3C_PREP(canHoverAircraft);
 A3C_PREP(canRepair);
 A3C_PREP(canUnitCarryIFAstatic);
+A3C_PREP(classifyVehicleSeat);
 A3C_PREP(closeInitializationScreen);
 A3C_PREP(compileRoadRoute);
 A3C_PREP(deleteGroup);

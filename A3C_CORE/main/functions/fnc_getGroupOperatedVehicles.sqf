@@ -8,14 +8,23 @@ params ["_group"];
 private _operatedVehicles = [];
 
 {
-	private _vehicle = objectParent _x;
+	private _unit = _x;
+	private _vehicle = objectParent _unit;
 
 	if (
 		!isNull _vehicle &&
 		{
-			_x == driver _vehicle 
-			|| { _x == gunner _vehicle } 
-			|| { _x == commander _vehicle }
+			_unit == driver _vehicle
+			|| { _unit == gunner _vehicle }
+			|| { _unit == commander _vehicle }
+			|| {
+				(fullCrew [_vehicle, "", false]) findIf {
+					(_x select 0) isEqualTo _unit
+					&& {
+						(([_vehicle, _x] call A3C_main_fnc_classifyVehicleSeat) select 0) == "COMMANDER"
+					}
+				} >= 0
+			}
 		}
 	) then {
 		_operatedVehicles pushBackUnique _vehicle;
